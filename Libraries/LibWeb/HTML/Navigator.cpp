@@ -20,7 +20,17 @@
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
-#include <LibWeb/WebXR/XRSystem.h>
+
+#if defined(_WIN32)
+    #include <Windows.h>
+#elif defined(__APPLE__)
+    #include <TargetConditionals.h>
+#elif defined(__linux__)
+    // For X12 touch point detection
+    #include <cstdio>
+    #include <cstdlib>
+    #include <cstring>
+#endif
 
 namespace Web::HTML {
 
@@ -78,7 +88,6 @@ void Navigator::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_media_capabilities);
     visitor.visit(m_credentials);
     visitor.visit(m_battery_promise);
-    visitor.visit(m_xr);
 }
 
 GC::Ref<MimeTypeArray> Navigator::mime_types()
@@ -130,18 +139,76 @@ GC::Ref<CredentialManagement::CredentialsContainer> Navigator::credentials()
     return *m_credentials;
 }
 
-GC::Ref<WebXR::XRSystem> Navigator::xr()
+// https://w3c.github.io/pointerevents/#dom-navigator-maxtouchpoints
+WebIDL::Long Navigator::max_touch_points() const
 {
-    if (!m_xr)
-        m_xr = realm().create<WebXR::XRSystem>(realm());
-    return *m_xr;
+    // Step 1: Let emulated max touch points be the WebDriver BiDi emulated max touch points of the current global object's browsing context.
+    auto emulated = webdriver_emulated_max_touch_points();
+    
+    // Step 2: If emulated max touch points is not null, then return emulated max touch points.
+    if (emulated.has_value()) {
+        return emulated.value();
+    }
+
+    // Step 3: Return the maximum number of simultaneous touch contacts supported by the device.
+    return query_device_max_touch_points();
 }
 
-// https://w3c.github.io/pointerevents/#dom-navigator-maxtouchpoints
-WebIDL::Long Navigator::max_touch_points()
+// https://w3c.github.io/webdriver-bidi/#emulate-max-touch-points
+void Navigator::set_webdriver_emulated_max_touch_points(WebIDL::Long value)
 {
-    dbgln("FIXME: Unimplemented Navigator.maxTouchPoints");
-    return 0;
+    m_webdriver_emulated_max_touch_points = value;
+}
+
+Optional<WebIDL::Long> Navigator::webdriver_emulated_max_touch_points() const
+{
+    return m_webdriver_emulated_max_touch_points;
+}
+
+void Navigator::clear_webdriver_emulated_max_touch_points()
+{
+    m_webdriver_emulated_max_touch_points = {};
+}
+
+// Platform-specific device max touch points query
+WebIDL::Long Navigator::query_device_max_touch_points() const
+{
+    // Use cached value if already computed
+    if (m_cached_max_touch_points >= 0)
+        return m_cached_max_touch_points;
+
+    WebIDL::Long max_points = 0;
+
+    #if define(_WIN32)
+        // Windows: Query via GetSystemMetrics
+        // SM_MAXIMUMTOUCHES returns the maximum number of touch points supported.
+        int value = GetSystemMetrics(SM_MAXIMUMTOUCHES);
+        if (value > 0)
+            max_points = static_cast<WebIDL::Long>(value);
+    #elif defined(__APPLE__)
+        #if TARGET_OS_IOS || TARGET_OS_TV
+            // iOS/iPadOS/tcOS: Most devices support 5 simultaneous touches
+            // Some iPad Pro models may support more
+            max_points = 5;
+        #elif TARGET_OS_WATCH:
+            max_points = 2;
+        #elif TARGET_OS_VISION:
+            max_points = 0;
+        #elif TARGET_OS_MAC:
+            max_points = 5;
+        #else:
+            max_points = 5;
+        #endif
+    #elif defined(__ANDROID__)
+        max_points = 10;
+    #elif defined(__linux__)
+        max_points = 0;
+    #else
+        max_points = 0;
+    #endif 
+
+    m_cached_max_touch_points = max_points;
+    return max_points;
 }
 
 GC::Ref<ServiceWorker::ServiceWorkerContainer> Navigator::service_worker()

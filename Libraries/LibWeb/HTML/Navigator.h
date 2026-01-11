@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/EncryptedMediaExtensions/NavigatorEncryptedMediaExtensionsPartial.h>
 #include <LibWeb/GPC/GlobalPrivacyControl.h>
@@ -72,7 +73,12 @@ public:
 
     GC::Ref<MediaCapabilitiesAPI::MediaCapabilities> media_capabilities();
 
-    static WebIDL::Long max_touch_points();
+    WebIDL::Long max_touch_points() const;
+
+    // WebDriver BiDI emulation support
+    void set_webdriver_emulated_max_touch_points(WebIDL::Long value);
+    Optional<WebIDL::Long> webdriver_emulated_max_touch_points() const;
+    void clear_webdriver_emulated_max_touch_points();
 
     virtual ~Navigator() override;
 
@@ -114,8 +120,13 @@ private:
     // https://w3c.github.io/battery/
     GC::Ptr<WebIDL::Promise> m_battery_promise;
 
-    // https://immersive-web.github.io/webxr/#dom-navigator-xr
     GC::Ptr<WebXR::XRSystem> m_xr;
+
+    WebIDL::Long query_device_max_touch_points() const;
+
+    mutable WebIDL::Long m_cached_max_touch_points { -1 };
+
+    Optional<WebIDL::Long> m_webdriver_emulated_max_touch_points;
 };
 
 }
